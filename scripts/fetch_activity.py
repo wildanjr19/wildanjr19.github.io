@@ -196,16 +196,29 @@ def fetch_github(username: str, token: str | None) -> dict[str, Any]:
     return fetch_github_public_html(username)
 
 
-def fetch_wakatime_all_time(api_key: str) -> dict[str, Any]:
-    encoded = base64.b64encode(api_key.strip().encode("utf-8")).decode("ascii")
-    headers = {
-        "Authorization": f"Basic {encoded}",
+def fetch_wakatime_all_time(token: str) -> dict[str, Any]:
+    raw = token.strip()
+    if raw.lower().startswith("bearer "):
+        raw = raw[7:].strip()
+
+    url = "https://api.wakatime.com/api/v1/users/current/all_time_since_today"
+    base_headers = {
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
     }
-    body = http_json("https://api.wakatime.com/api/v1/users/current/all_time_since_today", headers=headers)
+
+    # WakaTime requires Personal OAuth Tokens (Bearer) for reading stats;
+    # fall back to Basic only if Bearer returns 401.
+    try:
+        body = http_json(url, headers={**base_headers, "Authorization": f"Bearer {raw}"})
+    except RuntimeError as exc:
+        if "HTTP 401" not in str(exc):
+            raise
+        encoded = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+        body = http_json(url, headers={**base_headers, "Authorization": f"Basic {encoded}"})
+
     data = body.get("data")
-    if not isinstance(data, dict) or "total_seconds" not in data:
+    if not isinstance(data, dict) or data.get("total_seconds") is None:
         raise RuntimeError(f"Unexpected WakaTime response: {body}")
 
     total_seconds = float(data["total_seconds"])
@@ -225,7 +238,11 @@ def fetch_wakatime_all_time(api_key: str) -> dict[str, Any]:
 def main() -> int:
     username = os.environ.get("GITHUB_USERNAME", DEFAULT_GITHUB_USERNAME).strip() or DEFAULT_GITHUB_USERNAME
     gh_token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip() or None
-    wakatime_key = (os.environ.get("WAKATIME_API_KEY") or "").strip() or None
+    wakatime_token = (
+        os.environ.get("WAKATIME_OAUTH_TOKEN")
+        or os.environ.get("WAKATIME_API_KEY")
+        or ""
+    ).strip() or None
 
     existing = load_existing(OUTPUT_PATH)
 
@@ -243,14 +260,14 @@ def main() -> int:
             return 1
 
     wakatime_data = existing.get("wakatime")
-    if wakatime_key:
+    if wakatime_token:
         try:
-            wakatime_data = fetch_wakatime_all_time(wakatime_key)
+            wakatime_data = fetch_wakatime_all_time(wakatime_token)
             print(f"[ok] WakaTime: {wakatime_data['hours']} hrs ({wakatime_data['text']})")
         except Exception as exc:  # noqa: BLE001
             print(f"[warn] Failed to fetch WakaTime all-time stats: {exc}", file=sys.stderr)
     else:
-        print("[info] WAKATIME_API_KEY not set; keeping existing wakatime field.")
+        print("[info] WAKATIME_OAUTH_TOKEN / WAKATIME_API_KEY not set; keeping existing wakatime field.")
 
     if (
         OUTPUT_PATH.exists()

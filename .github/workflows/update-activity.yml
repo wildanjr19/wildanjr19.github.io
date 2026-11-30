@@ -39,6 +39,7 @@ jobs:
         env:
           GITHUB_USERNAME: wildanjr19
           GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          WAKATIME_OAUTH_TOKEN: ${{ secrets.WAKATIME_OAUTH_TOKEN }}
           WAKATIME_API_KEY: ${{ secrets.WAKATIME_API_KEY }}
         run: python scripts/fetch_activity.py
 
