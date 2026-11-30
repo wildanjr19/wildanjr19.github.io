@@ -2,12 +2,20 @@ name: Update Coding Activity
 
 on:
   schedule:
-    # Runs daily at 00:15 UTC (07:15 WIB)
-    - cron: "15 0 * * *"
+    # Runs twice daily: 12:00 WIB (05:00 UTC) and 21:00 WIB (14:00 UTC)
+    - cron: "0 5 * * *"
+    - cron: "0 14 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/update-activity.yml"
+      - "scripts/fetch_activity.py"
   workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
   group: update-coding-activity
@@ -19,6 +27,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT || github.token }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -33,9 +43,11 @@ jobs:
         run: python scripts/fetch_activity.py
 
       - name: Commit updated activity data
+        id: commit
         run: |
           if git diff --quiet assets/data/activity.json; then
             echo "No changes in assets/data/activity.json"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -43,3 +55,22 @@ jobs:
           git add assets/data/activity.json
           git commit -m "chore: update coding activity data"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger GitHub Pages rebuild
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          status=$(curl -sS -o /tmp/pages_build.json -w "%{http_code}" \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds")
+          echo "Pages build API status: $status"
+          cat /tmp/pages_build.json
+          echo ""
+          if [ "$status" -ge 400 ]; then
+            echo "::warning::Could not trigger GitHub Pages rebuild via API (HTTP $status)."
+          fi
