@@ -64,8 +64,18 @@ def load_existing(path: Path) -> dict[str, Any]:
 def http_json(url: str, *, headers: dict[str, str], payload: dict[str, Any] | None = None) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            body_text = exc.read().decode("utf-8", errors="replace").strip()
+            if body_text:
+                detail = f" | body: {body_text[:300]}"
+        except Exception:  # noqa: BLE001
+            pass
+        raise RuntimeError(f"HTTP {exc.code} {exc.reason}{detail}") from exc
 
 
 def fetch_github_graphql(username: str, token: str) -> dict[str, Any]:
@@ -190,9 +200,10 @@ def fetch_wakatime_all_time(api_key: str) -> dict[str, Any]:
     encoded = base64.b64encode(api_key.strip().encode("utf-8")).decode("ascii")
     headers = {
         "Authorization": f"Basic {encoded}",
+        "Accept": "application/json",
         "User-Agent": USER_AGENT,
     }
-    body = http_json("https://wakatime.com/api/v1/users/current/all_time_since_today", headers=headers)
+    body = http_json("https://api.wakatime.com/api/v1/users/current/all_time_since_today", headers=headers)
     data = body.get("data")
     if not isinstance(data, dict) or "total_seconds" not in data:
         raise RuntimeError(f"Unexpected WakaTime response: {body}")
