@@ -98,11 +98,20 @@ if (activitySection) {
   const scrollEl = document.querySelector("#activity-scroll");
   const readoutEl = document.querySelector("#activity-readout");
   const subtitleEl = document.querySelector("#activity-subtitle");
+  const syncEl = document.querySelector("#activity-sync");
+  const metricsEl = document.querySelector("#activity-metrics");
   const githubTotalEl = document.querySelector("#github-total");
   const githubPeriodEl = document.querySelector("#github-period");
   const wakatimeMetricEl = document.querySelector("#metric-wakatime");
   const wakatimeTotalEl = document.querySelector("#wakatime-total");
   const wakatimePeriodEl = document.querySelector("#wakatime-period");
+  const wakatimeTodayMetricEl = document.querySelector("#metric-wakatime-today");
+  const wakatimeTodayLabelEl = document.querySelector("#wakatime-today-label");
+  const wakatimeTodayEl = document.querySelector("#wakatime-today");
+  const wakatimeTodayPeriodEl = document.querySelector("#wakatime-today-period");
+  const wakatimeAvgMetricEl = document.querySelector("#metric-wakatime-avg");
+  const wakatimeAvgEl = document.querySelector("#wakatime-avg");
+  const wakatimeAvgPeriodEl = document.querySelector("#wakatime-avg-period");
 
   const numberFormatter = new Intl.NumberFormat("id-ID");
   const decimalFormatter = new Intl.NumberFormat("id-ID", {
@@ -120,10 +129,50 @@ if (activitySection) {
     month: "short",
     year: "numeric",
   });
+  const shortDateFormatter = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+  });
+  const wibIsoDateFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const wibTimeFormatter = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const wibShortDateFormatter = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+  });
 
   function parseIsoDate(isoDate) {
     const [y, m, d] = isoDate.split("-").map(Number);
     return new Date(y, m - 1, d);
+  }
+
+  function formatDuration(totalSeconds) {
+    const roundedMinutes = Math.round(Math.max(0, totalSeconds) / 60);
+    if (roundedMinutes === 0) return "0 mnt";
+    const hours = Math.floor(roundedMinutes / 60);
+    const minutes = roundedMinutes % 60;
+    if (hours === 0) return `${minutes} mnt`;
+    if (minutes === 0) return `${numberFormatter.format(hours)} jam`;
+    return `${numberFormatter.format(hours)} jam ${minutes} mnt`;
+  }
+
+  function syncMetricLayout() {
+    if (!metricsEl) return;
+    const visibleCount = metricsEl.querySelectorAll(
+      ".activity-metric:not([hidden])",
+    ).length;
+    metricsEl.dataset.count = String(Math.max(1, visibleCount));
+    metricsEl.style.setProperty("--metric-cols", String(Math.max(1, visibleCount)));
   }
 
   function formatDayReadout(day) {
@@ -134,35 +183,98 @@ if (activitySection) {
     return `${dateLabel} · ${numberFormatter.format(day.count)} kontribusi`;
   }
 
-  function renderWakaTime(wakatime) {
+  function renderSyncStamp(generatedAt) {
+    if (!syncEl || !generatedAt) return;
+    const parsed = new Date(generatedAt);
+    if (Number.isNaN(parsed.getTime())) return;
+    const datePart = wibShortDateFormatter.format(parsed);
+    const clockPart = wibTimeFormatter.format(parsed).replace(/\./g, ":");
+    syncEl.textContent = `Diperbarui ${datePart} · ${clockPart} WIB`;
+    syncEl.hidden = false;
+  }
+
+  function renderWakaTime(wakatime, generatedAt) {
+    let hasAnyWakaTime = false;
+
     if (
-      !wakatime ||
-      typeof wakatime.total_seconds !== "number" ||
-      wakatime.total_seconds <= 0
+      wakatime &&
+      typeof wakatime.total_seconds === "number" &&
+      wakatime.total_seconds > 0
     ) {
-      if (wakatimeMetricEl) wakatimeMetricEl.hidden = true;
-      return;
+      const totalHours = wakatime.total_seconds / 3600;
+      const formattedHours =
+        totalHours >= 100
+          ? numberFormatter.format(Math.round(totalHours))
+          : decimalFormatter.format(totalHours);
+
+      if (wakatimeTotalEl) {
+        wakatimeTotalEl.textContent = `${formattedHours} jam`;
+      }
+      if (wakatimePeriodEl) {
+        wakatimePeriodEl.textContent = wakatime.range_start
+          ? `sejak ${monthYearFormatter.format(parseIsoDate(wakatime.range_start))}`
+          : "total tercatat";
+      }
+      if (wakatimeMetricEl) wakatimeMetricEl.hidden = false;
+      hasAnyWakaTime = true;
+    } else if (wakatimeMetricEl) {
+      wakatimeMetricEl.hidden = true;
     }
 
-    const totalHours = wakatime.total_seconds / 3600;
-    const formattedHours =
-      totalHours >= 100
-        ? numberFormatter.format(Math.round(totalHours))
-        : decimalFormatter.format(totalHours);
+    const today = wakatime && wakatime.today;
+    if (today && typeof today.total_seconds === "number") {
+      if (wakatimeTodayEl) {
+        wakatimeTodayEl.textContent = formatDuration(today.total_seconds);
+      }
 
-    if (wakatimeTotalEl) {
-      wakatimeTotalEl.textContent = `${formattedHours} jam`;
+      const generatedDate = generatedAt ? new Date(generatedAt) : null;
+      const hasValidGenerated =
+        generatedDate && !Number.isNaN(generatedDate.getTime());
+      const nowWibIso = wibIsoDateFormatter.format(new Date());
+      const isSameWibDay = !today.date || today.date === nowWibIso;
+
+      if (wakatimeTodayLabelEl) {
+        wakatimeTodayLabelEl.textContent = isSameWibDay
+          ? "Coding hari ini"
+          : "Coding terakhir";
+      }
+      if (wakatimeTodayPeriodEl) {
+        if (isSameWibDay && hasValidGenerated) {
+          const clock = wibTimeFormatter.format(generatedDate).replace(/\./g, ":");
+          wakatimeTodayPeriodEl.textContent = `per ${clock} WIB`;
+        } else if (today.date) {
+          wakatimeTodayPeriodEl.textContent = shortDateFormatter.format(
+            parseIsoDate(today.date),
+          );
+        } else {
+          wakatimeTodayPeriodEl.textContent = "snapshot terakhir";
+        }
+      }
+      if (wakatimeTodayMetricEl) wakatimeTodayMetricEl.hidden = false;
+      hasAnyWakaTime = true;
+    } else if (wakatimeTodayMetricEl) {
+      wakatimeTodayMetricEl.hidden = true;
     }
-    if (wakatimePeriodEl) {
-      wakatimePeriodEl.textContent = wakatime.range_start
-        ? `sejak ${monthYearFormatter.format(parseIsoDate(wakatime.range_start))}`
-        : "total tercatat";
+
+    const last7 = wakatime && wakatime.last_7_days;
+    if (last7 && typeof last7.daily_average_seconds === "number") {
+      if (wakatimeAvgEl) {
+        wakatimeAvgEl.textContent = formatDuration(last7.daily_average_seconds);
+      }
+      if (wakatimeAvgPeriodEl) {
+        wakatimeAvgPeriodEl.textContent = "per hari · 7 hari";
+      }
+      if (wakatimeAvgMetricEl) wakatimeAvgMetricEl.hidden = false;
+      hasAnyWakaTime = true;
+    } else if (wakatimeAvgMetricEl) {
+      wakatimeAvgMetricEl.hidden = true;
     }
-    if (wakatimeMetricEl) wakatimeMetricEl.hidden = false;
-    if (subtitleEl) {
+
+    if (hasAnyWakaTime && subtitleEl) {
       subtitleEl.textContent =
-        "Catatan kontribusi GitHub 12 bulan terakhir dan total jam coding WakaTime.";
+        "Catatan kontribusi GitHub 12 bulan terakhir dan jam coding WakaTime.";
     }
+    syncMetricLayout();
   }
 
   function renderGitHubCalendar(github) {
@@ -357,6 +469,7 @@ if (activitySection) {
 
   function renderActivityError() {
     if (githubTotalEl) githubTotalEl.textContent = "-";
+    syncMetricLayout();
     if (calendarEl) {
       const msg = document.createElement("p");
       msg.className = "activity-state";
@@ -375,8 +488,9 @@ if (activitySection) {
       return response.json();
     })
     .then((data) => {
+      renderSyncStamp(data.generated_at);
       renderGitHubCalendar(data.github);
-      renderWakaTime(data.wakatime);
+      renderWakaTime(data.wakatime, data.generated_at);
     })
     .catch(() => {
       renderActivityError();

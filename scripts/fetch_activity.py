@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync GitHub contribution calendar and WakaTime all-time hours into assets/data/activity.json.
+"""Sync GitHub contribution calendar and WakaTime stats (all-time, today, 7-day average) into assets/data/activity.json.
 
 Uses only the Python standard library so it runs without extra packages in
 GitHub Actions and local environments.
@@ -196,12 +196,12 @@ def fetch_github(username: str, token: str | None) -> dict[str, Any]:
     return fetch_github_public_html(username)
 
 
-def fetch_wakatime_all_time(token: str) -> dict[str, Any]:
+def wakatime_get(path: str, token: str) -> dict[str, Any]:
     raw = token.strip()
     if raw.lower().startswith("bearer "):
         raw = raw[7:].strip()
 
-    url = "https://api.wakatime.com/api/v1/users/current/all_time_since_today"
+    url = f"https://api.wakatime.com/api/v1{path}"
     base_headers = {
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
@@ -210,16 +210,19 @@ def fetch_wakatime_all_time(token: str) -> dict[str, Any]:
     # WakaTime requires Personal OAuth Tokens (Bearer) for reading stats;
     # fall back to Basic only if Bearer returns 401.
     try:
-        body = http_json(url, headers={**base_headers, "Authorization": f"Bearer {raw}"})
+        return http_json(url, headers={**base_headers, "Authorization": f"Bearer {raw}"})
     except RuntimeError as exc:
         if "HTTP 401" not in str(exc):
             raise
         encoded = base64.b64encode(raw.encode("utf-8")).decode("ascii")
-        body = http_json(url, headers={**base_headers, "Authorization": f"Basic {encoded}"})
+        return http_json(url, headers={**base_headers, "Authorization": f"Basic {encoded}"})
 
+
+def fetch_wakatime_all_time(token: str) -> dict[str, Any]:
+    body = wakatime_get("/users/current/all_time_since_today", token)
     data = body.get("data")
     if not isinstance(data, dict) or data.get("total_seconds") is None:
-        raise RuntimeError(f"Unexpected WakaTime response: {body}")
+        raise RuntimeError(f"Unexpected WakaTime all-time response: {body}")
 
     total_seconds = float(data["total_seconds"])
     hours = round(total_seconds / 3600.0, 1)
@@ -232,6 +235,82 @@ def fetch_wakatime_all_time(token: str) -> dict[str, Any]:
         "range_start": rng.get("start_date"),
         "range_end": rng.get("end_date"),
         "is_up_to_date": bool(data.get("is_up_to_date", True)),
+    }
+
+
+def fetch_wakatime_today(token: str) -> dict[str, Any]:
+    entry: dict[str, Any] | None = None
+    last_exc: Exception | None = None
+
+    try:
+        body = wakatime_get("/users/current/summaries?range=Today", token)
+        items = body.get("data")
+        if isinstance(items, list) and items and isinstance(items[-1], dict):
+            entry = items[-1]
+    except Exception as exc:  # noqa: BLE001
+        last_exc = exc
+
+    if entry is None:
+        try:
+            body = wakatime_get("/users/current/status_bar/today", token)
+            data = body.get("data")
+            if isinstance(data, dict):
+                entry = data
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+
+    if not isinstance(entry, dict):
+        raise RuntimeError(f"Unable to fetch WakaTime today summary ({last_exc})")
+
+    grand_total = entry.get("grand_total") or {}
+    if grand_total.get("total_seconds") is None:
+        raise RuntimeError(f"Unexpected WakaTime today response: {entry}")
+
+    total_seconds = float(grand_total["total_seconds"])
+    rng = entry.get("range") or {}
+
+    return {
+        "total_seconds": int(round(total_seconds)),
+        "text": str(grand_total.get("text") or ""),
+        "date": rng.get("date"),
+        "timezone": rng.get("timezone"),
+    }
+
+
+def fetch_wakatime_last_7_days(token: str) -> dict[str, Any]:
+    body = wakatime_get("/users/current/stats/last_7_days", token)
+    data = body.get("data")
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Unexpected WakaTime 7-day stats response: {body}")
+
+    avg_raw = data.get("daily_average_including_other_language")
+    if avg_raw is None:
+        avg_raw = data.get("daily_average")
+
+    total_raw = data.get("total_seconds_including_other_language")
+    if total_raw is None:
+        total_raw = data.get("total_seconds")
+
+    if avg_raw is None and total_raw is None:
+        raise RuntimeError(f"Missing WakaTime 7-day averages: {body}")
+
+    avg_seconds = float(avg_raw if avg_raw is not None else float(total_raw) / 7.0)
+    total_seconds = float(total_raw if total_raw is not None else avg_seconds * 7.0)
+
+    avg_text = (
+        data.get("human_readable_daily_average_including_other_language")
+        or data.get("human_readable_daily_average")
+        or ""
+    )
+    start_raw = str(data.get("start") or "")
+    end_raw = str(data.get("end") or "")
+
+    return {
+        "total_seconds": int(round(total_seconds)),
+        "daily_average_seconds": int(round(avg_seconds)),
+        "daily_average_text": str(avg_text),
+        "range_start": start_raw[:10] if len(start_raw) >= 10 else None,
+        "range_end": end_raw[:10] if len(end_raw) >= 10 else None,
     }
 
 
@@ -259,13 +338,32 @@ def main() -> int:
         if not github_data:
             return 1
 
-    wakatime_data = existing.get("wakatime")
+    existing_wakatime = existing.get("wakatime") if isinstance(existing.get("wakatime"), dict) else None
+    wakatime_data = dict(existing_wakatime) if existing_wakatime else None
     if wakatime_token:
         try:
-            wakatime_data = fetch_wakatime_all_time(wakatime_token)
-            print(f"[ok] WakaTime: {wakatime_data['hours']} hrs ({wakatime_data['text']})")
+            all_time = fetch_wakatime_all_time(wakatime_token)
+            wakatime_data = {**(wakatime_data or {}), **all_time}
+            print(f"[ok] WakaTime all-time: {all_time['hours']} hrs ({all_time['text']})")
         except Exception as exc:  # noqa: BLE001
             print(f"[warn] Failed to fetch WakaTime all-time stats: {exc}", file=sys.stderr)
+
+        try:
+            today = fetch_wakatime_today(wakatime_token)
+            wakatime_data = {**(wakatime_data or {}), "today": today}
+            print(f"[ok] WakaTime today ({today.get('date')}): {today['text']} ({today['total_seconds']}s)")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] Failed to fetch WakaTime today stats: {exc}", file=sys.stderr)
+
+        try:
+            last_7_days = fetch_wakatime_last_7_days(wakatime_token)
+            wakatime_data = {**(wakatime_data or {}), "last_7_days": last_7_days}
+            print(
+                f"[ok] WakaTime 7-day avg: {last_7_days['daily_average_text']} "
+                f"({last_7_days['daily_average_seconds']}s/day)"
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] Failed to fetch WakaTime 7-day stats: {exc}", file=sys.stderr)
     else:
         print("[info] WAKATIME_OAUTH_TOKEN / WAKATIME_API_KEY not set; keeping existing wakatime field.")
 

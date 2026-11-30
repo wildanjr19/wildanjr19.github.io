@@ -223,35 +223,63 @@
         Catatan kontribusi GitHub 12 bulan terakhir.
        </p>
       </div>
-      <dl class="activity-metrics" id="activity-metrics">
-       <div class="activity-metric" id="metric-github">
-        <dt>
-         Kontribusi GitHub
-        </dt>
-        <dd>
-         <strong id="github-total">
-          --
-         </strong>
-         <span id="github-period">
-          12 bulan terakhir
-         </span>
-        </dd>
-       </div>
-       <div class="activity-metric" hidden id="metric-wakatime">
-        <dt>
-         Total jam WakaTime
-        </dt>
-        <dd>
-         <strong id="wakatime-total">
-          --
-         </strong>
-         <span id="wakatime-period">
-          total tercatat
-         </span>
-        </dd>
-       </div>
-      </dl>
+      <p class="activity-sync" hidden id="activity-sync">
+      </p>
      </div>
+     <dl class="activity-metrics" data-count="1" id="activity-metrics">
+      <div class="activity-metric" id="metric-github">
+       <dt>
+        Kontribusi GitHub
+       </dt>
+       <dd>
+        <strong id="github-total">
+         --
+        </strong>
+        <span id="github-period">
+         12 bulan terakhir
+        </span>
+       </dd>
+      </div>
+      <div class="activity-metric" hidden id="metric-wakatime">
+       <dt>
+        Total WakaTime
+       </dt>
+       <dd>
+        <strong id="wakatime-total">
+         --
+        </strong>
+        <span id="wakatime-period">
+         total tercatat
+        </span>
+       </dd>
+      </div>
+      <div class="activity-metric activity-metric-daily" hidden id="metric-wakatime-today">
+       <dt id="wakatime-today-label">
+        Coding hari ini
+       </dt>
+       <dd>
+        <strong id="wakatime-today">
+         --
+        </strong>
+        <span id="wakatime-today-period">
+         snapshot terakhir
+        </span>
+       </dd>
+      </div>
+      <div class="activity-metric activity-metric-daily" hidden id="metric-wakatime-avg">
+       <dt>
+        Rata-rata harian
+       </dt>
+       <dd>
+        <strong id="wakatime-avg">
+         --
+        </strong>
+        <span id="wakatime-avg-period">
+         7 hari terakhir
+        </span>
+       </dd>
+      </div>
+     </dl>
      <div class="activity-board" id="activity-board">
       <div class="activity-scroll" id="activity-scroll">
        <div aria-label="Kalender kontribusi GitHub 12 bulan terakhir" class="activity-calendar" id="activity-calendar" role="region" tabindex="0">
