@@ -23,6 +23,10 @@ Statistics student at Sebelas Maret University. Interested in deep learning, gen
 
 ## Experience
 
+### Freelance Data Scientist (Machine Learning & Research)
+
+**Remote · Oct 2026 - Present**
+
 ### Freelance Data Engineer (Scraping & Collection)
 
 **Remote · Oct 2026 - Present**
